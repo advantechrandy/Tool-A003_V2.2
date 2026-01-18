@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CPU Cooler Strain Analysis</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --industrial-dark: #1a1a1a;
+            --industrial-gray: #2d2d2d;
+            --industrial-accent: #f59e0b;
+            --industrial-text: #e5e7eb;
+        }
+
+        body {
+            background-color: var(--industrial-dark);
+            color: var(--industrial-text);
+            font-family: 'JetBrains Mono', 'Noto Sans TC', sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* 呼吸光動畫 */
+        @keyframes breathe {
+            0%, 100% { opacity: 1; text-shadow: 0 0 5px var(--industrial-accent); }
+            50% { opacity: 0.6; text-shadow: 0 0 20px var(--industrial-accent); }
+        }
+
+        .breathe-text {
+            animation: breathe 3s infinite ease-in-out;
+            color: var(--industrial-accent);
+        }
+
+        .industrial-panel {
+            background: var(--industrial-gray);
+            border-left: 4px solid var(--industrial-accent);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+        }
+
+        .tab-btn {
+            padding: 10px 20px;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.3s;
+            color: #666;
+        }
+
+        .tab-btn.active {
+            color: var(--industrial-accent);
+            border-bottom: 2px solid var(--industrial-accent);
+            background: rgba(245, 158, 11, 0.1);
+        }
+
+        .input-group label {
+            display: block;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: #9ca3af;
+            margin-bottom: 4px;
+        }
+
+        input, select {
+            background: #111;
+            border: 1px solid #444;
+            color: var(--industrial-accent);
+            padding: 8px;
+            width: 100%;
+            border-radius: 2px;
+            outline: none;
+        }
+
+        .screw-node {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            border: 2px solid #444;
+            transition: all 0.3s;
+        }
+
+        .active-node {
+            background: var(--industrial-accent);
+            color: #000;
+            border-color: #fff;
+            box-shadow: 0 0 15px var(--industrial-accent);
+        }
+
+        .status-bar {
+            background: #000;
+            height: 28px;
+            font-size: 0.7rem;
+            display: flex;
+            align-items: center;
+            padding-left: 15px;
+            border-bottom: 1px solid #333;
+        }
+
+        canvas {
+            background: #111;
+            border: 1px solid #333;
+        }
+
+        .formula-box {
+            background: #111;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: 'JetBrains Mono', monospace;
+            color: #10b981;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="max-w-6xl mx-auto">
+        <!-- 頂部工具名稱與說明 -->
+        <header class="mb-6 p-4 border-b border-gray-800">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-3xl font-bold tracking-tighter breathe-text">CPU COOLER HEATSINK STRAIN V2.2</h1>
+                    <p class="text-xs text-gray-500 mt-1 uppercase tracking-widest">CREATOR: RANDY CHEN</p>
+                </div>
+                <div class="text-right hidden md:block">
+                    <span class="text-[10px] text-gray-500 block">FIRMWARE V2.1.0</span>
+                    <span class="text-[10px] text-amber-600 block">INTEL SPEC COMPLIANT</span>
+                </div>
+            </div>
+            <div class="mt-4 p-3 bg-black/30 border border-gray-800 rounded text-sm text-gray-400">
+                初步計算 CPU Cooler/Heat sink安裝過程中的 PCB 應變Strain gage。協助避開錫球與線路受損風險。
+            </div>
+        </header>
+
+        <div class="status-bar mb-4">
+            <span class="text-green-500 mr-2 animate-pulse">●</span> SYSTEM READY // KERNEL_ACTIVE // LOAD_SIMULATOR_CORE
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="flex mb-6 border-b border-gray-800">
+            <div id="tab1" class="tab-btn active font-bold" onclick="switchTab(1)">[01] SIMULATOR</div>
+            <div id="tab2" class="tab-btn font-bold" onclick="switchTab(2)">[02] DOCUMENTATION</div>
+        </div>
+
+        <!-- Page 1: Simulator -->
+        <div id="page1" class="page-content">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Parameters -->
+                <div class="industrial-panel p-6 space-y-4">
+                    <h2 class="text-lg font-bold border-b border-gray-600 pb-2 mb-4 italic">INPUT PARAMETERS</h2>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="input-group">
+                            <label>CPU 長度 (mm)</label>
+                            <input type="number" id="cpuW" value="37.5" step="0.1">
+                        </div>
+                        <div class="input-group">
+                            <label>CPU 寬度 (mm)</label>
+                            <input type="number" id="cpuH" value="37.5" step="0.1">
+                        </div>
+                    </div>
+
+                    <div class="input-group">
+                        <label>單顆彈簧力 (lbf)</label>
+                        <input type="number" id="springForceLbf" value="35" step="0.1">
+                    </div>
+
+                    <div class="input-group">
+                        <label>PCB 板厚 (mm)</label>
+                        <input type="number" id="pcbThick" value="1.6" step="0.1">
+                    </div>
+
+                    <div class="input-group">
+                        <label>背板支撐 (Backplate)</label>
+                        <select id="backplateType">
+                            <option value="none">無背板 (僅 PCB)</option>
+                            <option value="standard" selected>標準金屬背板</option>
+                            <option value="reinforced">強化的厚背板</option>
+                        </select>
+                    </div>
+
+                    <div class="input-group">
+                        <label>鎖附模式</label>
+                        <select id="lockPattern">
+                            <option value="cross">對角交叉 (X-Pattern)</option>
+                            <option value="clockwise">順時針 (Sequential)</option>
+                        </select>
+                    </div>
+
+                    <button id="calcBtn" class="w-full bg-amber-500 hover:bg-amber-600 text-black font-bold py-3 mt-4 transition duration-200 shadow-lg shadow-amber-900/20">
+                        START ANALYSIS
+                    </button>
+                </div>
+
+                <!-- Visualization -->
+                <div class="industrial-panel p-6 col-span-1 lg:col-span-2">
+                    <h2 class="text-lg font-bold border-b border-gray-600 pb-2 mb-4 italic">SIMULATION VIEW</h2>
+                    
+                    <div class="flex flex-col md:flex-row gap-6">
+                        <div class="flex-1">
+                            <div class="relative w-64 h-64 mx-auto border-2 border-dashed border-gray-700 bg-black rounded flex items-center justify-center">
+                                <div id="s1" class="screw-node absolute top-[-20px] left-[-20px]">1</div>
+                                <div id="s2" class="screw-node absolute top-[-20px] right-[-20px]">2</div>
+                                <div id="s3" class="screw-node absolute bottom-[-20px] right-[-20px]">3</div>
+                                <div id="s4" class="screw-node absolute bottom-[-20px] left-[-20px]">4</div>
+                                <span class="text-xs text-gray-700">SOCKET AREA</span>
+                            </div>
+                            <div class="mt-12 text-center text-xs text-amber-500 font-bold" id="processNote">
+                                READY TO SIMULATE
+                            </div>
+                        </div>
+
+                        <div class="flex-1">
+                            <canvas id="strainChart" width="320" height="180"></canvas>
+                            <div class="mt-4 space-y-3">
+                                <div class="flex justify-between text-sm border-b border-gray-700 pb-1">
+                                    <span class="text-gray-400">Stress (Max):</span>
+                                    <span id="resStress" class="text-white font-bold">-- MPa</span>
+                                </div>
+                                <div class="flex justify-between text-sm border-b border-gray-700 pb-1">
+                                    <span class="text-gray-400">Strain Gage (με):</span>
+                                    <span id="resStrain" class="text-amber-500 font-bold">-- με</span>
+                                </div>
+                                <div class="flex justify-between text-sm">
+                                    <span class="text-gray-400">Status:</span>
+                                    <span id="resRisk" class="px-2 bg-gray-800 rounded text-xs">--</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Page 2: Documentation -->
+        <div id="page2" class="page-content hidden">
+            <div class="industrial-panel p-8">
+                <h2 class="text-2xl font-bold text-amber-500 mb-6">技術說明與公式說明</h2>
+                
+                <section class="mb-8">
+                    <h3 class="text-lg font-bold border-l-4 border-amber-500 pl-3 mb-4">1. 物理模型假設</h3>
+                    <p class="text-sm leading-relaxed text-gray-400 mb-4">
+                        本模擬器採用簡化的一維彎曲模型（Beam Bending Model）來預估 CPU 安裝時的 PCB 應變。
+                        <br><strong class="text-white">修正說明：</strong> 鎖附第一顆螺絲時，由於散熱器與 CPU 尚未形成有效的夾持力矩（Pivot point 未建立），故在模型中 Step 1 的應變定義為 0。
+                    </p>
+                </section>
+
+                <section class="mb-8">
+                    <h3 class="text-lg font-bold border-l-4 border-amber-500 pl-3 mb-4">2. 計算公式</h3>
+                    <div class="formula-box">
+                        // 慣性矩 (Moment of Inertia)<br>
+                        I_eff = (Width * Thickness^3 / 12) * BackplateFactor;<br><br>
+                        // 彎曲應力 (Bending Stress)<br>
+                        Stress (σ) = (Moment * Distance_to_Neutral_Axis) / I_eff;<br><br>
+                        // 微應變 (Micro-Strain)<br>
+                        Strain (με) = (σ / YoungsModulus) * 10^6;
+                    </div>
+                </section>
+
+                <section class="mb-8">
+                    <h3 class="text-lg font-bold border-l-4 border-amber-500 pl-3 mb-4">3. 參數參考值</h3>
+                    <table class="w-full text-sm text-left text-gray-400">
+                        <thead class="text-gray-300 border-b border-gray-700">
+                            <tr>
+                                <th class="py-2">項目</th>
+                                <th class="py-2">數值 / 說明</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="border-b border-gray-800">
+                                <td class="py-2">楊氏模數 (E)</td>
+                                <td class="py-2">20,000 MPa (典型 FR-4 PCB)</td>
+                            </tr>
+                            <tr class="border-b border-gray-800">
+                                <td class="py-2">背板修正 (None)</td>
+                                <td class="py-2">Factor = 1.0 (最危險狀況)</td>
+                            </tr>
+                            <tr class="border-b border-gray-800">
+                                <td class="py-2">背板修正 (Standard)</td>
+                                <td class="py-2">Factor = 2.8 (增加等效截面高度)</td>
+                            </tr>
+                            <tr class="border-b border-gray-800">
+                                <td class="py-2">Intel 規範門檻</td>
+                                <td class="py-2">500 - 600 με (避免錫球龜裂與焊點失效)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </section>
+
+                <button onclick="switchTab(1)" class="text-amber-500 underline text-sm">← 返回模擬器</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 禁止右鍵選單
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+        const canvas = document.getElementById('strainChart');
+        const ctx = canvas.getContext('2d');
+
+        function switchTab(tabIndex) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.page-content').forEach(p => p.classList.add('hidden'));
+            
+            document.getElementById('tab' + tabIndex).classList.add('active');
+            document.getElementById('page' + tabIndex).classList.remove('hidden');
+        }
+
+        function updateVisuals(pattern) {
+            const nodes = {
+                s1: document.getElementById('s1'), s2: document.getElementById('s2'),
+                s3: document.getElementById('s3'), s4: document.getElementById('s4')
+            };
+            Object.values(nodes).forEach(n => n.classList.remove('active-node'));
+
+            const sequence = pattern === 'cross' ? ['s1', 's3', 's2', 's4'] : ['s1', 's2', 's3', 's4'];
+            const noteEl = document.getElementById('processNote');
+
+            sequence.forEach((id, index) => {
+                setTimeout(() => {
+                    nodes[id].classList.add('active-node');
+                    nodes[id].innerText = (index + 1);
+                    if(index === 0) noteEl.innerText = "STEP 1: POSITIONING (ZERO STRAIN)";
+                    else noteEl.innerText = `STEP ${index+1}: TIGHTENING...`;
+                }, index * 400);
+            });
+        }
+
+        function calculateStrain() {
+            const w = parseFloat(document.getElementById('cpuW').value);
+            const forceLbf = parseFloat(document.getElementById('springForceLbf').value);
+            const pcb = parseFloat(document.getElementById('pcbThick').value);
+            const pattern = document.getElementById('lockPattern').value;
+            const backplate = document.getElementById('backplateType').value;
+
+            const forceN = forceLbf * 4.44822;
+            let stiffnessFactor = 1.0;
+            if (backplate === 'standard') stiffnessFactor = 2.8; 
+            if (backplate === 'reinforced') stiffnessFactor = 5.0;
+
+            const b = w; 
+            const h = pcb;
+            const I_eff = ((b * Math.pow(h, 3)) / 12) * stiffnessFactor;
+            const y = h / 2;
+            
+            const patternMultiplier = pattern === 'clockwise' ? 1.5 : 1.0;
+            const arm = w / 4;
+            const moment = forceN * arm * patternMultiplier;
+            
+            const stress = (moment * y) / I_eff;
+            const E = 20000; 
+            const strain = (stress / E) * 1000000;
+
+            document.getElementById('resStress').innerText = stress.toFixed(2) + ' MPa';
+            document.getElementById('resStrain').innerText = Math.round(strain) + ' με';
+            
+            const riskEl = document.getElementById('resRisk');
+            if (strain > 600) {
+                riskEl.innerText = 'CRITICAL'; riskEl.style.color = '#ef4444';
+            } else if (strain > 400) {
+                riskEl.innerText = 'CAUTION'; riskEl.style.color = '#f59e0b';
+            } else {
+                riskEl.innerText = 'OPTIMAL'; riskEl.style.color = '#10b981';
+            }
+
+            drawChart(pattern, strain);
+            updateVisuals(pattern);
+        }
+
+        function drawChart(pattern, maxStrain) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const steps = pattern === 'cross' ? [0, 0.45, 0.7, 1.0] : [0, 0.6, 0.9, 1.4];
+            const barWidth = 35;
+            const spacing = 40; // 稍微增加間距讓 Step 4 向右移
+
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(30, 150); ctx.lineTo(310, 150); // 延長底線
+            ctx.stroke();
+
+            steps.forEach((p, i) => {
+                const h = (p * maxStrain / 1000) * 120;
+                const safeH = Math.min(h, 140);
+                
+                // 起始 X 座標調整，確保 Step 4 不會撞牆
+                const startX = 35 + i * (barWidth + spacing);
+                
+                ctx.fillStyle = i === 3 ? '#f59e0b' : (i === 0 ? '#111' : '#444');
+                ctx.fillRect(startX, 150 - safeH, barWidth, safeH);
+                
+                ctx.fillStyle = '#666';
+                ctx.font = '9px JetBrains Mono';
+                ctx.fillText(`Step ${i+1}`, startX + 2, 165);
+            });
+
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px JetBrains Mono';
+            ctx.fillText('ACCUMULATED STRAIN (με)', 30, 20);
+        }
+
+        document.getElementById('calcBtn').addEventListener('click', calculateStrain);
+        window.onload = () => calculateStrain();
+    </script>
+</body>
+</html>
