@@ -1,1 +1,1 @@
-# Tool-A003_V2.2
+# A003. Strain Gage計算_V2.2
